@@ -23,6 +23,7 @@ COPY backend/app ./app
 RUN python -m app.ml
 COPY --from=web --chown=appuser:appuser /web/.next/standalone /app/frontend
 COPY --from=web --chown=appuser:appuser /web/.next/static /app/frontend/.next/static
+COPY --from=web --chown=appuser:appuser /web/public /app/frontend/public
 COPY scripts/start-hosted.sh /app/start-hosted.sh
 RUN chmod +x /app/start-hosted.sh && chown -R appuser /app
 USER appuser

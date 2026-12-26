@@ -34,6 +34,9 @@ for _ in range(40):
     except (OSError, http.client.HTTPException, ValueError, AssertionError, KeyError):
         time.sleep(3)
 else: raise RuntimeError("Hosted profile health never became ready")
+for path in ("/images/pharma-manufacturing.webp","/images/pharma-quality-inspection.webp"):
+    with urllib.request.urlopen(BASE+path,timeout=20) as response:
+        assert response.status==200 and response.headers.get("Content-Type","").startswith("image/webp")
 a,aid=guest(); b,bid=guest()
 assert aid!=bid
 _, created=call(a,"/api/service/changes",{"title":"Fictional change","product":"Demonstration tablet","market":"Fictional market","description":"Transfer sterile filling to a new production line. Multiple functions affected and impact assessment is pending."})
