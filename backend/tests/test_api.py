@@ -16,8 +16,10 @@ class MemoryCache:
     def setex(self,key,ttl,value): self.data[key]=value
     def ping(self): return True
 
-def headers(sub="google:alice", exp=None):
-    payload=base64.urlsafe_b64encode(json.dumps({"sub":sub,"email":sub.replace(":","_")+"@example.invalid","name":"Test customer","exp":exp or int(time.time())+60}).encode()).decode().rstrip("=")
+def headers(sub="google:alice", exp=None, org=None):
+    claims={"sub":sub,"email":sub.replace(":","_")+"@example.invalid","name":"Test customer","exp":exp or int(time.time())+60}
+    if org is not None: claims["organization"]=org
+    payload=base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
     signature=hmac.new(os.environ["SERVICE_SECRET"].encode(),payload.encode(),hashlib.sha256).hexdigest()
     return {"X-Identity":payload+"."+signature}
 
@@ -119,3 +121,72 @@ def test_persistent_account_signup_login_and_service_scope(client):
     with SessionLocal() as db:
         acc=db.get(Account,created["id"])
         assert acc.password_hash.startswith("scrypt$") and body["password"] not in acc.password_hash
+
+
+def test_organization_creation_persistence_and_isolation(client):
+    owner="account:synthetic-owner"
+    other="account:synthetic-other"
+    guest="demo:guest-organization"
+    assert client.post("/v1/organizations",headers=headers(guest),json={"name":"Forbidden"}).status_code==403
+    assert client.get("/v1/organizations",headers=headers(guest)).json()=={"eligible":False,"organizations":[]}
+    assert client.post("/v1/organizations",headers=headers(owner),json={"name":" "}).status_code==422
+    personal=client.post("/v1/changes",headers=headers(owner),json=example).json()
+    r=client.post("/v1/organizations",headers=headers(owner),json={"name":" Fictional Pharma A "})
+    assert r.status_code==201, r.text
+    org=r.json()
+    assert org["name"]=="Fictional Pharma A" and org["role"]=="admin"
+    org_id=org["id"]
+    # Simulates a fresh request/session with the same authenticated subject.
+    assert org in client.get("/v1/organizations",headers=headers(owner)).json()["organizations"]
+    assert client.get("/v1/organizations",headers=headers(other)).json()["organizations"]==[]
+    own_scope=headers(owner,org=org_id)
+    assert client.get("/v1/changes",headers=own_scope).json()==[]
+    assert client.get("/v1/changes",headers=headers(owner)).json()[0]["id"]==personal["id"]
+    c=client.post("/v1/changes",headers=own_scope,json=example)
+    assert c.status_code==201,c.text
+    cid=c.json()["id"]
+    for identity in (other,guest):
+        foreign=headers(identity,org=org_id)
+        expected=403 if identity==guest else 404
+        assert client.get("/v1/changes",headers=foreign).status_code==expected
+        assert client.post("/v1/changes",headers=foreign,json=example).status_code==expected
+        assert client.get("/v1/audit",headers=foreign).status_code==expected
+        assert client.get("/v1/billing",headers=foreign).status_code==expected
+    assert client.post(f"/v1/changes/{cid}/review",headers=headers(owner),
+                       json={"area":"Manufacturing","note":"Wrong scope","decision":"In review","completed":[]}).status_code==404
+    assert client.get("/v1/changes",headers=own_scope).json()[0]["id"]==cid
+    audit=client.get("/v1/audit",headers=own_scope).json()
+    assert audit[0]["detail"]["actor"]==owner and audit[-1]["action"]=="organization.created"
+    assert audit[0]["detail"]["cache_hit"] is False  # identical personal input must not reveal cross-tenant cache hits
+    assert client.get("/v1/changes",headers=headers(owner,org=True)).status_code==401
+    assert client.get("/v1/changes",headers=headers(owner,org="1")).status_code==401
+
+
+def test_role_permissions_server_side_seeded_memberships(client):
+    # Seed artificial memberships directly to validate initial role checks.
+    # Invite and membership-management UI/API are separate planned work.
+    from app.db import SessionLocal,Membership
+    owner="account:role-owner"
+    org=client.post("/v1/organizations",headers=headers(owner),json={"name":"Synthetic roles"}).json()
+    roles=["requester","reviewer","approver","auditor"]
+    with SessionLocal() as db:
+        for role in roles:
+            db.add(Membership(workspace_id=org["id"],subject="account:role-"+role,role=role))
+        db.commit()
+    def role_headers(role):return headers("account:role-"+role,org=org["id"])
+    c=client.post("/v1/changes",headers=role_headers("requester"),json=example)
+    assert c.status_code==201,c.text
+    review={"area":c.json()["area"],"decision":"In review","note":"Synthetic review","completed":[]}
+    for role in roles:
+        h=role_headers(role)
+        assert client.get("/v1/changes",headers=h).status_code==200
+        assert client.get("/v1/billing",headers=h).status_code==403
+        assert client.post("/v1/billing/demo-upgrade",headers=h,json={}).status_code==403
+        assert client.get("/v1/audit",headers=h).status_code==(200 if role=="auditor" else 403)
+        resp=client.post(f"/v1/changes/{c.json()['id']}/review",headers=h,json=review)
+        assert resp.status_code==(200 if role=="reviewer" else 403),resp.text
+        if role!="requester": assert client.post("/v1/changes",headers=h,json=example).status_code==403
+    with SessionLocal() as db:
+        db.delete(db.get(Membership,(org["id"],"account:role-reviewer")))
+        db.commit()
+    assert client.get("/v1/changes",headers=role_headers("reviewer")).status_code==404

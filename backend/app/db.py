@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import create_engine, String, Text, Integer, DateTime, JSON, Boolean, ForeignKey, UniqueConstraint
+from sqlalchemy import create_engine, String, Text, Integer, DateTime, JSON, Boolean, ForeignKey, UniqueConstraint, CheckConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 import os
 
@@ -31,6 +31,21 @@ class Workspace(Base):
     email: Mapped[str] = mapped_column(String(255))
     plan: Mapped[str] = mapped_column(String(30), default="demo")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class Organization(Base):
+    """Separate tenant workspace; never implicitly migrate personal records."""
+    __tablename__ = "organizations"
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
+    created_by: Mapped[str] = mapped_column(String(255), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class Membership(Base):
+    __tablename__ = "organization_memberships"
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("organizations.workspace_id"), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(255), primary_key=True, index=True)
+    role: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("role IN ('admin','requester','reviewer','approver','auditor')", name="valid_membership_role"),)
 
 class Change(Base):
     __tablename__ = "changes"

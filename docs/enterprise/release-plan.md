@@ -1,15 +1,17 @@
 # PharmaChange AI — delivery and release plan
-**Plan baseline:** 26 December 2026 · **Owner:** project maintainer · **Status:** proposed backlog; dates are targets, not actual releases.
+**Plan baseline:** 26 December 2026 (accelerated target revised by owner on 26 Dec) · **Owner:** project maintainer · **Status:** proposed backlog; dates are targets, not actual releases.
 
 ## Release roadmap
 | Version | Target (IST) | Scope | Exit gate |
 |---|---|---|---|
 | 0.1 | Dec 26 (baseline demo) | Auth, isolated guest, change assessment, local ML, review, audit, simulated invoice; verified public demo | Four CI jobs passed, HTTPS smoke verified at commit 62a7aac. No regulated claim. |
-| 0.2 | Jan 2 | Organization onboarding, membership, roles, migrations, tenant boundaries | QA identity/tenant/role negative tests pass; persistent DB migration and restore rehearsed |
-| 0.3 | Jan 9 | Product/site/market master data, assignment, draft–submit–triage–review–approval–implementation–close, evidence, history | Legal state transitions, separation of duties, evidence/audit and concurrency tests pass |
-| 0.4 | Jan 15 | Evidence and document controls, AI feedback/retrieval, reports and in-app notifications | File and tenant access controls, safe AI abstention, reporting correctness and notifications verified |
-| 0.5-beta | Jan 18 | Integrated customer-style demo, usability, security, release and operations readiness | All critical tests pass, approved release record, rollback rehearsal, deployed HTTPS E2E smoke |
+| 0.2 | Dec 28 | Organization onboarding, membership, roles, migrations, tenant boundaries | QA identity/tenant/role negative tests pass; persistent DB migration and restore rehearsed |
+| 0.3 | Dec 29 | Product/site/market master data, assignment, draft–submit–triage–review–approval–implementation–close, evidence, history | Legal state transitions, separation of duties, evidence/audit and concurrency tests pass |
+| 0.4 | Dec 30 | Evidence and document controls, AI feedback/retrieval, reports and in-app notifications | File and tenant access controls, safe AI abstention, reporting correctness and notifications verified |
+| 0.5-beta | Dec 31 | Integrated customer-style demo, usability, security, release and operations readiness | All critical tests pass, approved release record, rollback rehearsal, deployed HTTPS E2E smoke |
 | Handover | Jan 19 | Source, release history, Jira traceability, test evidence, operations runbook | All changes inventoried, gaps and limitations disclosed |
+
+Accelerated target dates replace the prior January 2/9/15/18 dates. The original January 19 full portfolio handover remains. Schedule targets are conditional on actual readiness.
 
 No real patient, employer or regulated data, payment processing or external customer emails. Free demo infrastructure is suitable for fictional portfolio use only. Commercial regulated use requires qualified hosting, formal risk assessment and validation, independent QA/business sign-off, identity assurance, retention controls and applicable compliance assessment. Dates may move when gates fail.
 

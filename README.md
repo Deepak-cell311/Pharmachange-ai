@@ -30,7 +30,8 @@ A planned manufacturing, labeling, testing, supplier, or quality-process change 
 | AI evaluation | View class labels, held-out synthetic metrics and confusion matrices. | Training report exposed through authenticated API |
 | Subscription | Simulate a SaaS plan upgrade with a persistent invoice ledger. | Integer paise, currency, unique reference and simulated status in Postgres. No actual gateway or card storage. |
 | Tenant data isolation | A customer cannot retrieve or review another workspace's cases. | Server-derived subject, workspace-scoped DB queries; tested |
-| Cache | Same normalized text/model version can reuse prediction briefly; no persistent raw-text cache. | Redis TTL cache, fallback to model inference if unavailable |
+| Organization workspaces (release candidate 0.2) | Persistent account owners can create a separate fictional organization, switch between personal and organization records, and retain admin membership. Guest organization access is denied. | Membership-scoped authorization on every request; organization data and prediction cache separately scoped; no implicit transfer. Member invitation/management and migrations remain under development. |
+| Cache | Same workspace and normalized text/model version can reuse prediction briefly; no persistent raw-text cache. | Redis TTL cache, fallback to model inference if unavailable |
 
 ## Product screenshots
 

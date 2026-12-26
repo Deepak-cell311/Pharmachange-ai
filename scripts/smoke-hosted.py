@@ -72,3 +72,29 @@ assert any(x["id"]==case["id"] for x in cases)
 _, guest_cases=call(b,"/api/service/changes")
 assert not any(x["id"]==case["id"] for x in guest_cases)
 print("Persistent account registration, login from another browser and workspace isolation passed.")
+
+# The public demo must keep personal and organization tenants separate even
+# across separate authenticated browser sessions and guessed tenant IDs.
+assert call(c,"/api/service/organizations")[1]["eligible"]
+assert not call(b,"/api/service/organizations")[1]["eligible"]
+status,org=call(c,"/api/service/organizations",{"name":"Fictional QA organization"})
+assert status==201 and org["role"]=="admin"
+scope="?organization="+str(org["id"])
+assert org in call(d,"/api/service/organizations")[1]["organizations"]
+assert call(d,"/api/service/changes"+scope)[1]==[]
+_,org_case=call(d,"/api/service/changes"+scope,{"title":"Organization QA change","product":"Demo tablet","market":"Fictional market","description":"A fictional organization requests an assessment of a site transfer with validation evidence pending."})
+assert any(x["id"]==org_case["id"] for x in call(c,"/api/service/changes"+scope)[1])
+assert not any(x["id"]==org_case["id"] for x in call(c,"/api/service/changes")[1])
+for client,code in ((b,403),):
+    try: call(client,"/api/service/changes"+scope); raise AssertionError("Guest accessed organization")
+    except urllib.error.HTTPError as ex: assert ex.code==code
+original_email,original_password=demo_email,demo_password
+demo_email="qa-foreign-"+secrets.token_hex(8)+"@example.invalid"
+demo_password=secrets.token_urlsafe(25)
+foreign=browser_client()
+assert call(foreign,"/api/account/signup",{"name":"Fictional outsider","email":demo_email,"password":demo_password})[0]==201
+account_session(foreign)
+try: call(foreign,"/api/service/changes"+scope); raise AssertionError("Other account accessed organization")
+except urllib.error.HTTPError as ex: assert ex.code==404
+demo_email,demo_password=original_email,original_password
+print("Organization creation, persistent membership, personal and tenant isolation passed.")
