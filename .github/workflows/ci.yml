@@ -53,10 +53,27 @@ jobs:
           echo "DEMO_MODE=true" >> "$GITHUB_ENV"
       - run: docker compose config --quiet
       - run: docker compose up -d --build --wait
+      - name: Rehearse additive migration and PostgreSQL backup/restore
+        run: |
+          set -euo pipefail
+          docker compose exec -T postgres createdb -U pharma pharma_rehearsal
+          docker compose exec -T postgres createdb -U pharma pharma_rehearsal_restore
+          rehearsal_url="postgresql+psycopg://pharma:${POSTGRES_PASSWORD}@postgres:5432/pharma_rehearsal"
+          restored_url="postgresql+psycopg://pharma:${POSTGRES_PASSWORD}@postgres:5432/pharma_rehearsal_restore"
+          docker compose run --rm --no-deps -e DATABASE_URL="$rehearsal_url" backend python -m app.migration_rehearsal seed
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/pharma-rehearsal.dump"' EXIT
+          docker compose exec -T postgres pg_dump -U pharma -Fc pharma_rehearsal > "$RUNNER_TEMP/pharma-rehearsal.dump"
+          original_result=$(docker compose run --rm --no-deps -e DATABASE_URL="$rehearsal_url" backend python -m app.migration_rehearsal verify)
+          printf '%s\n' "$original_result"
+          docker compose exec -T postgres pg_restore -U pharma --exit-on-error -d pharma_rehearsal_restore < "$RUNNER_TEMP/pharma-rehearsal.dump"
+          restored_result=$(docker compose run --rm --no-deps -e DATABASE_URL="$restored_url" backend python -m app.migration_rehearsal verify)
+          printf '%s\n' "$restored_result"
+          test "$original_result" = "$restored_result"
       - name: Verify frontend and database/cache health
         run: |
           curl --fail --retry 10 --retry-all-errors --retry-delay 3 http://localhost:3000/
-          docker compose exec -T backend python -c "import urllib.request,json; r=json.load(urllib.request.urlopen('http://localhost:8000/health')); assert r['database'] and r['cache'] and r['model']"
+          docker compose exec -T backend python -c "import urllib.request,json; r=json.load(urllib.request.urlopen('http://localhost:8000/health')); assert r['database'] and r['cache'] and r['model'] and r['schema_version']==3"
       - if: failure()
         run: docker compose logs --no-color
       - if: always()
@@ -73,10 +90,10 @@ jobs:
           docker network create pharma-ci
           docker run -d --name pharma-ci-db --network pharma-ci -e POSTGRES_USER=pharma -e POSTGRES_PASSWORD=ci-local-only -e POSTGRES_DB=pharma postgres:17-alpine
           for i in {1..20}; do
-            docker exec pharma-ci-db pg_isready -h 127.0.0.1 -U pharma -d pharma && break
+            docker exec pharma-ci-db pg_isready -U pharma -d pharma && break
             sleep 3
           done
-          docker run -d --name pharma-ci-web --network pharma-ci --memory=512m --memory-swap=512m -p 10000:10000 \
+          docker run -d --name pharma-ci-web --network pharma-ci -p 10000:10000 \
             -e DATABASE_URL=postgresql://pharma:ci-local-only@pharma-ci-db:5432/pharma \
             -e SERVICE_SECRET="$(openssl rand -hex 32)" -e NEXTAUTH_SECRET="$(openssl rand -hex 32)" \
             -e NEXTAUTH_URL=http://localhost:10000 -e PORT=10000 pharmachange-hosted

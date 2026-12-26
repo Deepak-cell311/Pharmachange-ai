@@ -30,7 +30,7 @@ A planned manufacturing, labeling, testing, supplier, or quality-process change 
 | AI evaluation | View class labels, held-out synthetic metrics and confusion matrices. | Training report exposed through authenticated API |
 | Subscription | Simulate a SaaS plan upgrade with a persistent invoice ledger. | Integer paise, currency, unique reference and simulated status in Postgres. No actual gateway or card storage. |
 | Tenant data isolation | A customer cannot retrieve or review another workspace's cases. | Server-derived subject, workspace-scoped DB queries; tested |
-| Organization workspaces (release candidate 0.2) | Persistent account owners can create a separate fictional organization, switch between personal and organization records, and retain admin membership. Guest organization access is denied. | Membership-scoped authorization on every request; organization data and prediction cache separately scoped; no implicit transfer. Member invitations and role management are on the 0.2 candidate; migration/release validation remains pending. |
+| Organization workspaces (release candidate 0.2) | Persistent account owners can create a separate fictional organization, switch between personal and organization records, and retain admin membership. Guest organization access is denied. | Membership-scoped authorization on every request; organization data and prediction cache separately scoped; no implicit transfer. Member invitations, role management and versioned additive migrations are on the 0.2 candidate; integrated release validation remains pending. |
 | Team access (release candidate 0.2) | Admin assigns one of five roles via a 24-hour, single-use account-bound token, changes or revokes access. | Token hash only, atomic acceptance, signed account subject, role rechecked server-side, audit before/after. No email delivery or email ownership verification. |
 | Cache | Same workspace and normalized text/model version can reuse prediction briefly; no persistent raw-text cache. | Redis TTL cache, fallback to model inference if unavailable |
 
@@ -116,7 +116,7 @@ Invoke-RestMethod http://localhost:3000/api/health
 Start-Process http://localhost:3000
 ```
 
-If already cloned, use your existing folder instead. If `.env` exists, skip initialization; it preserves the credentials. Do not print or commit `.env`. Health should report database and cache true and a model version. Register a fictional user with a unique password and log in again to verify persistence; the local demo button uses a shared account, not isolated hosted guests. On the 0.2 candidate only, create an organization, register a second fictional user, copy their account reference from **Join an organization**, issue an invitation as the admin and accept it as the second user. Check role restrictions and revocation. No emails are sent.
+If already cloned, use your existing folder instead. If `.env` exists, skip initialization; it preserves the credentials. Do not print or commit `.env`. Health should report database and cache true and a model version; release 0.2 candidate also reports schema_version 3. Register a fictional user with a unique password and log in again to verify persistence; the local demo button uses a shared account, not isolated hosted guests. On the 0.2 candidate only, create an organization, register a second fictional user, copy their account reference from **Join an organization**, issue an invitation as the admin and accept it as the second user. Check role restrictions and revocation. No emails are sent.
 
 ### WSL (Ubuntu) quickstart
 
@@ -242,7 +242,7 @@ Requests through the frontend proxy use the signed server identity. The backend 
 | GET | /v1/billing | Get demo subscription and invoices |
 | POST | /v1/billing/demo-upgrade | Record an idempotent demo upgrade |
 
-Review `backend/app/db.py` for the relational schema. SQLite and Postgres share SQLAlchemy models; production should use controlled database migrations rather than demo schema bootstrap.
+Review `backend/app/db.py` for the relational schema. SQLite and Postgres share SQLAlchemy models. Release 0.2 uses a versioned, additive schema runner rather than startup create_all; see [migration and recovery](docs/enterprise/migration-recovery.md).
 
 ## Testing
 
@@ -274,7 +274,11 @@ export RELEASE_TAG=v0.1.0
 bash scripts/deploy-release.sh
 ```
 
-Rollback by choosing the preceding verified release tag and rerunning the deployment script. Because database schema bootstrap is for the prototype, production rollback requires controlled migrations and verified backups. Never use `docker compose down -v` on live data.
+Rollback by choosing the preceding verified release tag and rerunning the deployment script. 0.2 schema revisions are additive and compatible with the previous personal-workspace app; leave new tables intact during application rollback. Review recovery plan and verify backups before schema changes. Never use `docker compose down -v` on live data.
+
+## Database migrations and recovery
+
+Release 0.2 runs three explicit schema revisions under a database transaction lock, validates recognized legacy schema before adopting it, and records applied revisions in `schema_revisions`. Existing personal records are untouched. Startup refuses partial, drifted or unknown schema versions instead of attempting destructive fixes. Check `schema_version` in /api/health; candidate expected value is 3. SQLite tests cover fresh install, upgrades, backup/restore, concurrent migration and drift refusal; CI additionally rehearses a real PostgreSQL dump/restore on disposable synthetic databases. See [operator runbook](docs/enterprise/migration-recovery.md).
 
 ## Operational runbook
 
@@ -306,7 +310,7 @@ pharmachange-ai/
 
 ## Next steps for enterprise pilots
 
-- Back up/restore data and implement reviewed migrations; finish release validation of customer organizations, users and roles.
+- Verify backup/restore and expand reviewed migration controls; finish release validation of customer organizations, users and roles.
 - Build configurable evidence rules with qualified subject-matter experts, version control and reviewer segregation.
 - Enable TLS, centralized logs/metrics, alerting, rate limits, immutable audit controls, security scans and secret rotation.
 - Train/calibrate models on authorized, representative and de-identified records with independent validation.

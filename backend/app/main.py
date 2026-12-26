@@ -16,9 +16,10 @@ from sqlalchemy import select, func, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 import redis
-from .db import Base, engine, Workspace, Organization, Membership, Invitation, Change, Audit, Invoice, get_db, utcnow
+from .db import engine, Workspace, Organization, Membership, Invitation, Change, Audit, Invoice, get_db, utcnow
 from .ml import Predictor, AREAS, CHECKLISTS, cache_key, ARTIFACTS
 from .account_auth import SignupData, LoginData, register, login
+from .migrations import migrate, current_revision
 
 SECRET = os.getenv("SERVICE_SECRET", "")
 if len(SECRET) < 32:
@@ -27,7 +28,7 @@ CACHE = redis.Redis.from_url(os.getenv("REDIS_URL", "redis://localhost:6379/0"),
 
 @asynccontextmanager
 async def lifespan(app):
-    Base.metadata.create_all(engine)  # demo bootstrap; managed migrations before production
+    migrate()  # fail startup on unknown/drifted schema; additive revisions only
     app.state.predictor = Predictor()
     yield
 
@@ -323,7 +324,7 @@ def health():
         conn.execute(text("SELECT 1"))
     try: cache = bool(CACHE.ping())
     except redis.RedisError: cache = False
-    return {"status":"ok","model":app.state.predictor.version,"cache":cache,"database":True}
+    return {"status":"ok","model":app.state.predictor.version,"cache":cache,"database":True,"schema_version":current_revision()}
 
 @app.get("/v1/me")
 def me(ws=Depends(workspace)):

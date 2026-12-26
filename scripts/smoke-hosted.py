@@ -29,7 +29,7 @@ def guest():
 for _ in range(40):
     try:
         _, health=call(urllib.request.build_opener(),"/api/health")
-        assert health["database"] and health["cache"] and health["model"]
+        assert health["database"] and health["cache"] and health["model"] and health["schema_version"]==3
         break
     except (OSError, http.client.HTTPException, ValueError, AssertionError, KeyError):
         time.sleep(3)
