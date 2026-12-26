@@ -9,3 +9,10 @@
 - The held-out synthetic evaluation is not production evidence. The current classifiers have material accuracy limitations. No automated regulatory determination is permitted.
 
 See the README and training report for reproducibility and limitations.
+
+## Hosting profile update
+
+- Initial main CI succeeded on December 26: all three original jobs, including the real Docker Compose smoke, PostgreSQL and Redis.
+- Nine backend tests passed after adding guest quotas/isolation; frontend typecheck and production build passed.
+- Local HTTP test used two independent public-demo credential sessions. The first created an assessment; the second could neither list nor review it.
+- New hosted image smoke job checks actual PostgreSQL, local Redis, health, and guest workspace separation on GitHub Actions. Cloud-provider deployment remains unverified until the actual Render service is healthy.

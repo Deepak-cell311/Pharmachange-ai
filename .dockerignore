@@ -1,0 +1,13 @@
+.git
+.venv
+**/node_modules
+**/.next
+**/tsconfig.tsbuildinfo
+**/__pycache__
+**/.pytest_cache
+**/artifacts
+**/.env*
+docs/screenshots/
+*.zip
+*.db
+*.sqlite*

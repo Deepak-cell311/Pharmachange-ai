@@ -90,3 +90,12 @@ def test_area_correction_resets_evidence(client):
     assert client.post(f"/v1/changes/{c['id']}/review",headers=h,json=body).status_code==409
     r=client.post(f"/v1/changes/{c['id']}/review",headers=h,json={**body,"decision":"In review"})
     assert r.status_code==200 and r.json()["area"]==area and not any(e["done"] for e in r.json()["evidence"])
+
+
+def test_public_guest_quota_and_isolation(client):
+    guest = headers("demo:guest-test")
+    other = headers("demo:guest-other")
+    for _ in range(10):
+        assert client.post("/v1/changes", headers=guest, json=example).status_code == 201
+    assert client.post("/v1/changes", headers=guest, json=example).status_code == 429
+    assert client.get("/v1/changes", headers=other).json() == []

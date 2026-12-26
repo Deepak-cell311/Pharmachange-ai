@@ -4,7 +4,10 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 import os
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./pharmachange.db")
-engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {})
+if DATABASE_URL.startswith(("postgresql://", "postgres://")):
+    DATABASE_URL = "postgresql+psycopg://" + DATABASE_URL.split("://", 1)[1]
+is_sqlite = DATABASE_URL.startswith("sqlite")
+engine = create_engine(DATABASE_URL, pool_pre_ping=True, **({"connect_args":{"check_same_thread":False}} if is_sqlite else {"pool_size":3,"max_overflow":2,"pool_recycle":240}))
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 def utcnow():

@@ -61,3 +61,29 @@ jobs:
         run: docker compose logs --no-color
       - if: always()
         run: docker compose down -v
+  hosted-smoke:
+    runs-on: ubuntu-latest
+    needs: [python, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build single-service hosted image
+        run: docker build -t pharmachange-hosted .
+      - name: Start isolated PostgreSQL and hosted image
+        run: |
+          docker network create pharma-ci
+          docker run -d --name pharma-ci-db --network pharma-ci -e POSTGRES_USER=pharma -e POSTGRES_PASSWORD=ci-local-only -e POSTGRES_DB=pharma postgres:17-alpine
+          for i in {1..20}; do
+            docker exec pharma-ci-db pg_isready -U pharma -d pharma && break
+            sleep 3
+          done
+          docker run -d --name pharma-ci-web --network pharma-ci -p 10000:10000 \
+            -e DATABASE_URL=postgresql://pharma:ci-local-only@pharma-ci-db:5432/pharma \
+            -e SERVICE_SECRET="$(openssl rand -hex 32)" -e NEXTAUTH_SECRET="$(openssl rand -hex 32)" \
+            -e NEXTAUTH_URL=http://localhost:10000 -e PORT=10000 pharmachange-hosted
+      - run: python3 scripts/smoke-hosted.py
+      - if: failure()
+        run: docker logs pharma-ci-web || true
+      - if: always()
+        run: |
+          docker rm -f pharma-ci-web pharma-ci-db || true
+          docker network rm pharma-ci || true

@@ -251,3 +251,9 @@ pharmachange-ai/
 ## Project limitations and status
 
 This repository is a **portfolio prototype**, not an approved commercial pharma system. The checklist templates are illustrative and cannot establish submission readiness, compliance or legal obligations. The app currently models one workspace per authenticated user, not enterprise teams; the audit history is database-backed but not immutable; invoices are simulated; Redis is on an isolated local network without password/TLS; Google sign-in needs OAuth setup. Documentation distinguishes locally verified behavior from anything requiring a CI runner, Docker, OAuth credentials or a real deployment. See the [verification log](docs/verification.md).
+
+### Shareable cloud demo hosting
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Deepak-cell311/Pharmachange-ai)
+
+See [the free Render + Neon deployment guide](docs/hosting.md). The single-service Docker profile exposes only Next.js publicly, retains PostgreSQL and Redis, and separates guest sessions. No credentials are committed. The original Docker Compose stack remains the reference deployment for local development.

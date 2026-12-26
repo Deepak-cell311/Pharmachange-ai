@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 from fastapi import FastAPI, Depends, Header, HTTPException
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 import redis
@@ -111,6 +111,8 @@ def list_changes(ws=Depends(workspace), db: Session=Depends(get_db)):
 
 @app.post("/v1/changes", status_code=201)
 def create_change(body:ChangeInput, ws=Depends(workspace), db:Session=Depends(get_db)):
+    if ws.subject.startswith("demo:guest-") and db.scalar(select(func.count(Change.id)).where(Change.workspace_id==ws.id)) >= 10:
+        raise HTTPException(429, "Guest demo workspace limit reached (10 changes)")
     prediction, hit = classify(body.title + ". " + body.description)
     c=Change(workspace_id=ws.id, **body.model_dump(), area=prediction["area"],priority=prediction["priority"],
              prediction=prediction,evidence=[{"label":label,"done":False} for label in prediction["checklist"]])
@@ -122,6 +124,8 @@ def create_change(body:ChangeInput, ws=Depends(workspace), db:Session=Depends(ge
 @app.post("/v1/changes/{cid}/review")
 def review(cid:int, body:ReviewInput,ws=Depends(workspace),db:Session=Depends(get_db)):
     c=owned(db,ws,cid)
+    if ws.subject.startswith("demo:guest-") and db.scalar(select(func.count(Audit.id)).where(Audit.workspace_id==ws.id)) >= 100:
+        raise HTTPException(429,"Guest demo audit limit reached")
     if body.area not in {*AREAS, "Manual triage"}: raise HTTPException(422,"Unknown area")
     if body.area != c.area:
         if body.decision == "Evidence ready":
