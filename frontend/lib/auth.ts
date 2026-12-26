@@ -2,6 +2,7 @@ import type { NextAuthOptions } from "next-auth";
 import Google from "next-auth/providers/google";
 import Credentials from "next-auth/providers/credentials";
 import { randomUUID } from "node:crypto";
+import { accountRequest } from "@/lib/account-service";
 export const demoEnabled = process.env.DEMO_MODE === "true";
 export const publicDemo = process.env.PUBLIC_DEMO_MODE === "true";
 export const googleEnabled = !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
@@ -10,6 +11,10 @@ export const googleEnabled = !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOG
 let guestWindowStart=0, guestCount=0;
 function allowGuest(){const now=Date.now();if(now-guestWindowStart>=600000){guestWindowStart=now;guestCount=0;}if(guestCount>=40)return false;guestCount++;return true;}
 const providers: NextAuthOptions["providers"] = [];
+providers.push(Credentials({
+ id:"account",name:"Email and password",credentials:{email:{label:"Email",type:"email"},password:{label:"Password",type:"password"}},
+ async authorize(credentials){ if(!credentials?.email||!credentials.password||credentials.email.length>254||credentials.password.length>128)return null; const result=await accountRequest("login",{email:credentials.email,password:credentials.password}); return result.account??null; }
+}));
 if (googleEnabled) providers.push(Google({clientId:process.env.GOOGLE_CLIENT_ID!,clientSecret:process.env.GOOGLE_CLIENT_SECRET!}));
 if (demoEnabled) providers.push(Credentials({
  id:"demo",name:"Local demo",credentials:{code:{label:"Demo",type:"text"}},

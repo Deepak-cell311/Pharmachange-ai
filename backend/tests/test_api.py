@@ -99,3 +99,23 @@ def test_public_guest_quota_and_isolation(client):
         assert client.post("/v1/changes", headers=guest, json=example).status_code == 201
     assert client.post("/v1/changes", headers=guest, json=example).status_code == 429
     assert client.get("/v1/changes", headers=other).json() == []
+
+
+def test_persistent_account_signup_login_and_service_scope(client):
+    auth = headers("internal:account-auth")
+    email = "qa-persistent@example.invalid"
+    body = {"name":"QA demonstration","email":email,"password":"fictional-test-password-42"}
+    assert client.post("/v1/auth/signup",headers=headers("demo:guest-other"),json=body).status_code==403
+    assert client.post("/v1/auth/signup",headers=auth,json={**body,"password":"short"}).status_code==422
+    r=client.post("/v1/auth/signup",headers=auth,json=body)
+    assert r.status_code==201 and "password_hash" not in r.json()
+    created=r.json(); assert created["email_verified"] is False
+    assert client.post("/v1/auth/signup",headers=auth,json={**body,"email":email.upper()}).status_code==409
+    assert client.post("/v1/auth/login",headers=auth,json={"email":email,"password":"wrong-password"}).status_code==401
+    logged=client.post("/v1/auth/login",headers=auth,json={"email":email.upper(),"password":body["password"]})
+    assert logged.status_code==200 and logged.json()["id"]==created["id"]
+    assert client.get("/v1/changes",headers=auth).status_code==403
+    from app.db import Account, SessionLocal
+    with SessionLocal() as db:
+        acc=db.get(Account,created["id"])
+        assert acc.password_hash.startswith("scrypt$") and body["password"] not in acc.password_hash

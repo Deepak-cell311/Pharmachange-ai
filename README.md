@@ -1,5 +1,9 @@
 # PharmaChange AI
 
+**[Open the live portfolio demo](https://pharmachange-ai.onrender.com)** · [GitHub validation](https://github.com/Deepak-cell311/Pharmachange-ai/actions/runs/51974770564) · [Screenshot fallback](docs/screenshots/dashboard.png)
+
+The free instance may take a moment to wake. Use fictional information and a unique password for demonstrations.
+
 **AI-assisted pharmaceutical change-impact triage & submission-readiness workspace**
 
 A customer-oriented full-stack SaaS prototype for regulatory affairs, quality systems, supply chain, manufacturing and quality control teams. Built for an engineering portfolio using fictional scenarios, never employer or client data.
@@ -16,7 +20,7 @@ A planned manufacturing, labeling, testing, supplier, or quality-process change 
 
 | Feature | Behavior | Implementation |
 | --- | --- | --- |
-| Sign up / sign in | First Google sign-in creates a personal workspace; returning users access their existing workspace. A local-only demo account provides a zero-credential walkthrough. | NextAuth Google OAuth, signed JWT sessions, first-use provisioning in FastAPI |
+| Sign up / sign in | Register with email and a unique password or sign in to a persistent account. Google OAuth is optional; guest sessions allow a fresh walkthrough. | NextAuth credentials/Google OAuth, salted scrypt password hashes, signed JWT sessions, first-use provisioning in FastAPI |
 | Customer dashboard | Total, ongoing, evidence-ready and urgent-review changes; recent cases. | Next.js responsive dashboard with FastAPI data |
 | Change intake | Enter a title, affected product, fictional market and detailed description; select a sample to try the product. | Validated JSON API and PostgreSQL records |
 | AI function routing | Classify into Manufacturing, QC, Regulatory Affairs, Supply Chain, Quality Systems; abstain on low confidence. | Locally trained TF-IDF + logistic regression |
@@ -40,7 +44,7 @@ More: [login](docs/screenshots/login.png) · [model evaluation](docs/screenshots
 
 ## Demo flow
 
-1. Start the Compose stack and select **Explore the local demo**.
+1. Open the [public demo](https://pharmachange-ai.onrender.com) or start Compose. Choose **Continue as guest** for a fresh isolated public workspace, or **Sign up** with a fictional email and unique demonstration password, then **Sign in** to return to the same saved account.
 2. Open **New assessment** and choose **Use fictional example**.
 3. Submit the change; inspect the function, urgency, model score and suggested checklist.
 4. Select the actual review function, check evidence items and record a reviewer note.
@@ -250,10 +254,14 @@ pharmachange-ai/
 
 ## Project limitations and status
 
-This repository is a **portfolio prototype**, not an approved commercial pharma system. The checklist templates are illustrative and cannot establish submission readiness, compliance or legal obligations. The app currently models one workspace per authenticated user, not enterprise teams; the audit history is database-backed but not immutable; invoices are simulated; Redis is on an isolated local network without password/TLS; Google sign-in needs OAuth setup. Documentation distinguishes locally verified behavior from anything requiring a CI runner, Docker, OAuth credentials or a real deployment. See the [verification log](docs/verification.md).
+This repository is a **portfolio prototype**, not an approved commercial pharma system. The checklist templates are illustrative and cannot establish submission readiness, compliance or legal obligations. The app currently models one workspace per authenticated user, not enterprise teams; the audit history is database-backed but not immutable; invoices are simulated; Redis is on an isolated local network without password/TLS; Email/password accounts work with persistent password hashes, but email ownership verification, account recovery, multi-factor auth and enterprise account management are not yet implemented. Google sign-in needs OAuth setup. Documentation distinguishes locally verified behavior from anything requiring a CI runner, Docker, OAuth credentials or a real deployment. See the [verification log](docs/verification.md).
 
 ### Shareable cloud demo hosting
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Deepak-cell311/Pharmachange-ai)
 
 See [the free Render + Neon deployment guide](docs/hosting.md). The single-service Docker profile exposes only Next.js publicly, retains PostgreSQL and Redis, and separates guest sessions. No credentials are committed. The original Docker Compose stack remains the reference deployment for local development.
+
+### Account authentication
+
+Email and password registration creates a persistent account in PostgreSQL. Passwords are processed with salted scrypt (N=32768, r=8, p=3) and are never returned or stored in plaintext. NextAuth signs the session and the backend scopes its records to the account's UUID. Redis-backed attempt limits are enforced in the public demo; a guest gets a new isolated workspace on every sign-in. Email ownership is unverified in this beta; use fictional emails and unique demo passwords only. Google OAuth remains opt-in with your own credentials. No password recovery or verified customer identity is claimed.

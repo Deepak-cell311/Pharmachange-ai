@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 import redis
 from .db import Base, engine, Workspace, Change, Audit, Invoice, get_db, utcnow
 from .ml import Predictor, AREAS, CHECKLISTS, cache_key, ARTIFACTS
+from .account_auth import SignupData, LoginData, register, login
 
 SECRET = os.getenv("SERVICE_SECRET", "")
 if len(SECRET) < 32:
@@ -42,7 +43,21 @@ def decode_identity(x_identity: Annotated[str | None, Header()] = None):
     except (AttributeError, TypeError, KeyError, ValueError, UnicodeError):
         raise HTTPException(401, "Invalid service identity") from None
 
+def auth_service(claims=Depends(decode_identity)):
+    if claims["sub"] != "internal:account-auth":
+        raise HTTPException(403,"Service authorization required")
+
+@app.post("/v1/auth/signup",status_code=201)
+def signup_account(body:SignupData, _=Depends(auth_service),db:Session=Depends(get_db)):
+    return register(db,CACHE,body)
+
+@app.post("/v1/auth/login")
+def login_account(body:LoginData, _=Depends(auth_service),db:Session=Depends(get_db)):
+    return login(db,CACHE,body)
+
 def workspace(claims=Depends(decode_identity), db: Session = Depends(get_db)):
+    if claims["sub"].startswith("internal:"):
+        raise HTTPException(403,"Workspace identity required")
     ws = db.scalar(select(Workspace).where(Workspace.subject == claims["sub"]))
     if ws: return ws
     ws = Workspace(subject=claims["sub"], email=claims["email"], name=str(claims.get("name", "Customer"))[:160] or "Customer")
@@ -111,7 +126,7 @@ def list_changes(ws=Depends(workspace), db: Session=Depends(get_db)):
 
 @app.post("/v1/changes", status_code=201)
 def create_change(body:ChangeInput, ws=Depends(workspace), db:Session=Depends(get_db)):
-    if ws.subject.startswith("demo:guest-") and db.scalar(select(func.count(Change.id)).where(Change.workspace_id==ws.id)) >= 10:
+    if ws.subject.startswith(("demo:guest-","account:")) and db.scalar(select(func.count(Change.id)).where(Change.workspace_id==ws.id)) >= 10:
         raise HTTPException(429, "Guest demo workspace limit reached (10 changes)")
     prediction, hit = classify(body.title + ". " + body.description)
     c=Change(workspace_id=ws.id, **body.model_dump(), area=prediction["area"],priority=prediction["priority"],
@@ -124,7 +139,7 @@ def create_change(body:ChangeInput, ws=Depends(workspace), db:Session=Depends(ge
 @app.post("/v1/changes/{cid}/review")
 def review(cid:int, body:ReviewInput,ws=Depends(workspace),db:Session=Depends(get_db)):
     c=owned(db,ws,cid)
-    if ws.subject.startswith("demo:guest-") and db.scalar(select(func.count(Audit.id)).where(Audit.workspace_id==ws.id)) >= 100:
+    if ws.subject.startswith(("demo:guest-","account:")) and db.scalar(select(func.count(Audit.id)).where(Audit.workspace_id==ws.id)) >= 100:
         raise HTTPException(429,"Guest demo audit limit reached")
     if body.area not in {*AREAS, "Manual triage"}: raise HTTPException(422,"Unknown area")
     if body.area != c.area:

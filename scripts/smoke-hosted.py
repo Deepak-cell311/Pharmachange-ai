@@ -45,3 +45,27 @@ try:
 except urllib.error.HTTPError as ex:
     assert ex.code==404
 print("Hosted health, two independent guest sign-ins, creation and isolation passed.")
+
+import secrets
+demo_email="qa-"+secrets.token_hex(8)+"@example.invalid"
+demo_password=secrets.token_urlsafe(25)
+def browser_client():
+    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+def account_session(c):
+    _, csrf=call(c,"/api/auth/csrf")
+    call(c,"/api/auth/callback/account",{"csrfToken":csrf["csrfToken"],"email":demo_email,"password":demo_password,"callbackUrl":BASE,"json":"true"},form=True)
+    _, session=call(c,"/api/auth/session")
+    assert session["user"]["id"].startswith("account:")
+    return session["user"]["id"]
+c=browser_client()
+status,_=call(c,"/api/account/signup",{"name":"Fictional QA","email":demo_email,"password":demo_password})
+assert status==201
+cid=account_session(c)
+_, case=call(c,"/api/service/changes",{"title":"Persistent fictional QA","product":"Demo tablet","market":"Fictional market","description":"A manufacturing site transfer is proposed with evidence review pending."})
+d=browser_client()
+assert account_session(d)==cid
+_, cases=call(d,"/api/service/changes")
+assert any(x["id"]==case["id"] for x in cases)
+_, guest_cases=call(b,"/api/service/changes")
+assert not any(x["id"]==case["id"] for x in guest_cases)
+print("Persistent account registration, login from another browser and workspace isolation passed.")
