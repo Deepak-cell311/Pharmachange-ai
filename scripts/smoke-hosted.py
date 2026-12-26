@@ -6,6 +6,7 @@ import urllib.parse
 import urllib.request
 import urllib.error
 import http.cookiejar
+import http.client
 
 BASE = os.getenv("SMOKE_BASE", "http://localhost:10000").rstrip("/")
 def call(client, path, data=None, form=False):
@@ -30,7 +31,7 @@ for _ in range(40):
         _, health=call(urllib.request.build_opener(),"/api/health")
         assert health["database"] and health["cache"] and health["model"]
         break
-    except (urllib.error.URLError, AssertionError, KeyError):
+    except (OSError, http.client.HTTPException, ValueError, AssertionError, KeyError):
         time.sleep(3)
 else: raise RuntimeError("Hosted profile health never became ready")
 a,aid=guest(); b,bid=guest()
