@@ -1,6 +1,7 @@
 "use client";
 import {FormEvent,useCallback,useEffect,useState} from "react";
 import Dashboard from "./dashboard";
+import {JoinTeam,ManageTeam} from "./team";
 
 import {workspaceApi,type Organization,type Catalog} from "@/lib/workspaces";
 export default function Workspaces({user}:{user:string}){
@@ -29,7 +30,9 @@ export default function Workspaces({user}:{user:string}){
   {creating&&<form onSubmit={create}><label>Organization name<input autoFocus required minLength={2} maxLength={120} value={name} onChange={e=>setName(e.target.value)} placeholder="Fictional organization"/></label><button className="button" disabled={busy}>{busy?"Creating…":"Create"}</button></form>}
   <small>Personal and organization records stay separate. Use fictional data only.</small>
  </section>}
+ {catalog?.eligible&&!active&&<JoinTeam onJoined={async org=>{await refresh();setActive(org)}}/>}
+ {active?.role==="admin"&&<ManageTeam key={"team-"+active.id} organization={active}/>}
  {error&&<div role="alert" className="tenant-error alert">{error}</div>}
- <Dashboard key={active?.id??"personal"} user={user} organization={active} />
+ <Dashboard key={"dashboard-"+(active?.id??"personal")} user={user} organization={active} />
  </>;
 }

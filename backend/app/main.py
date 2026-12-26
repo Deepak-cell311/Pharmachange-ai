@@ -3,6 +3,8 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
+from datetime import timedelta, timezone
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -10,11 +12,11 @@ from uuid import uuid4
 from typing import Annotated, Literal
 from fastapi import FastAPI, Depends, Header, HTTPException
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import select, func
+from sqlalchemy import select, func, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 import redis
-from .db import Base, engine, Workspace, Organization, Membership, Change, Audit, Invoice, get_db, utcnow
+from .db import Base, engine, Workspace, Organization, Membership, Invitation, Change, Audit, Invoice, get_db, utcnow
 from .ml import Predictor, AREAS, CHECKLISTS, cache_key, ARTIFACTS
 from .account_auth import SignupData, LoginData, register, login
 
@@ -144,6 +146,140 @@ def create_organization(body:OrganizationInput, claims=Depends(decode_identity),
 
 def audit(db, ws, action, change_id=None, **detail):
     db.add(Audit(workspace_id=ws.id, change_id=change_id, action=action, detail=detail))
+
+# Team-management changes serialize on the organization row. A no-op UPDATE
+# obtains a write lock in PostgreSQL and SQLite; authorization is re-read
+# after obtaining it, so stale role checks cannot authorize a team mutation.
+TeamRole = Literal["admin","requester","reviewer","approver","auditor"]
+Recipient = Annotated[str, StringConstraints(strip_whitespace=True,min_length=9,max_length=255)]
+class InviteInput(BaseModel):
+    recipient: Recipient
+    role: TeamRole
+class AcceptInvite(BaseModel):
+    token: Annotated[str, StringConstraints(strip_whitespace=True,min_length=43,max_length=43,pattern=r"^[A-Za-z0-9_-]+$")]
+class MembershipInput(BaseModel):
+    recipient: Recipient
+    role: TeamRole | None = None
+class RevokeInvite(BaseModel):
+    id: int = Field(gt=0)
+
+def lock_organization(db, org_id):
+    locked=db.execute(update(Organization).where(Organization.workspace_id==org_id)
+                      .values(created_by=Organization.created_by)).rowcount
+    if not locked: raise HTTPException(404,"Organization not found")
+
+def team_admin(claims,db,lock=False):
+    allow_organization(claims)
+    org_id=claims.get("organization")
+    if org_id is None: raise HTTPException(400,"Select an organization first")
+    member=db.get(Membership,(org_id,claims["sub"]))
+    if not member: raise HTTPException(404,"Organization not found")
+    if member.role!="admin": raise HTTPException(403,"Organization admin required")
+    if lock:
+        lock_organization(db,org_id)
+        member=db.get(Membership,(org_id,claims["sub"]),populate_existing=True)
+        if not member: raise HTTPException(404,"Organization not found")
+        if member.role!="admin": raise HTTPException(403,"Organization admin required")
+    return db.get(Workspace,org_id)
+
+def valid_recipient(subject):
+    return subject.startswith(("account:","google:")) and len(subject.split(":",1)[1])>0
+
+def invite_public(inv,now):
+    expiry=inv.expires_at
+    if expiry.tzinfo is None: expiry=expiry.replace(tzinfo=timezone.utc)
+    state="accepted" if inv.consumed_at else "revoked" if inv.revoked_at else "expired" if expiry<=now else "pending"
+    return {"id":inv.id,"recipient":inv.recipient,"role":inv.role,"expires_at":expiry,"state":state}
+
+@app.get("/v1/team/identity")
+def team_identity(claims=Depends(decode_identity)):
+    allow_organization(claims)
+    return {"recipient":claims["sub"]}
+
+@app.get("/v1/team")
+def team_list(claims=Depends(decode_identity),db:Session=Depends(get_db)):
+    ws=team_admin(claims,db)
+    members=db.scalars(select(Membership).where(Membership.workspace_id==ws.id).order_by(Membership.created_at)).all()
+    invites=db.scalars(select(Invitation).where(Invitation.workspace_id==ws.id).order_by(Invitation.id.desc()).limit(100)).all()
+    return {"members":[{"recipient":m.subject,"role":m.role,"self":m.subject==claims["sub"]} for m in members],
+            "invitations":[invite_public(i,utcnow()) for i in invites]}
+
+@app.post("/v1/team/invite",status_code=201)
+def issue_invite(body:InviteInput,claims=Depends(decode_identity),db:Session=Depends(get_db)):
+    ws=team_admin(claims,db,lock=True)
+    now=utcnow()
+    if not valid_recipient(body.recipient): raise HTTPException(422,"Use a persistent account reference")
+    if db.get(Membership,(ws.id,body.recipient)): raise HTTPException(409,"Account already belongs to this organization")
+    pending=list(db.scalars(select(Invitation).where(Invitation.workspace_id==ws.id,Invitation.consumed_at.is_(None),
+                                                Invitation.revoked_at.is_(None),Invitation.expires_at>now)))
+    if len(pending)>=20 or db.scalar(select(func.count(Invitation.id)).where(Invitation.workspace_id==ws.id))>=100:
+        raise HTTPException(429,"Demo invitation limit reached")
+    if any(i.recipient==body.recipient for i in pending): raise HTTPException(409,"Revoke the existing invitation first")
+    token=secrets.token_urlsafe(32)
+    inv=Invitation(workspace_id=ws.id,recipient=body.recipient,role=body.role,issued_by=claims["sub"],
+                   token_hash=hashlib.sha256(token.encode()).hexdigest(),expires_at=now+timedelta(hours=24))
+    db.add(inv);db.flush()
+    audit(db,ws,"membership.invited",actor=claims["sub"],recipient=body.recipient,role=body.role,invitation_id=inv.id)
+    db.commit()
+    return {**invite_public(inv,now),"token":token}
+
+@app.post("/v1/team/accept")
+def accept_invite(body:AcceptInvite,claims=Depends(decode_identity),db:Session=Depends(get_db)):
+    allow_organization(claims)
+    if claims.get("organization") is not None: raise HTTPException(400,"Accept from personal workspace")
+    token_hash=hashlib.sha256(body.token.encode()).hexdigest()
+    inv=db.scalar(select(Invitation).where(Invitation.token_hash==token_hash))
+    generic="Invitation invalid or unavailable"
+    if not inv or inv.recipient!=claims["sub"]: raise HTTPException(404,generic)
+    lock_organization(db,inv.workspace_id)
+    inv=db.get(Invitation,inv.id,populate_existing=True)
+    now=utcnow()
+    if not inv or inv.recipient!=claims["sub"] or invite_public(inv,now)["state"]!="pending":
+        raise HTTPException(404,generic)
+    issuer=db.get(Membership,(inv.workspace_id,inv.issued_by),populate_existing=True)
+    if not issuer or issuer.role!="admin": raise HTTPException(404,generic)
+    if db.get(Membership,(inv.workspace_id,claims["sub"])): raise HTTPException(409,"Account already belongs to this organization")
+    if db.scalar(select(func.count(Membership.subject)).where(Membership.workspace_id==inv.workspace_id))>=20:
+        raise HTTPException(429,"Demo member limit reached")
+    ws=db.get(Workspace,inv.workspace_id)
+    db.add(Membership(workspace_id=ws.id,subject=claims["sub"],role=inv.role))
+    inv.consumed_at=now
+    audit(db,ws,"membership.accepted",actor=claims["sub"],recipient=claims["sub"],previous_role=None,role=inv.role,invitation_id=inv.id)
+    db.commit()
+    return {"id":ws.id,"name":ws.name,"role":inv.role}
+
+@app.post("/v1/team/revoke-invite")
+def revoke_invite(body:RevokeInvite,claims=Depends(decode_identity),db:Session=Depends(get_db)):
+    ws=team_admin(claims,db,lock=True)
+    inv=db.get(Invitation,body.id)
+    if not inv or inv.workspace_id!=ws.id or invite_public(inv,utcnow())["state"]!="pending":
+        raise HTTPException(404,"Invitation not found")
+    inv.revoked_at=utcnow()
+    audit(db,ws,"membership.invite_revoked",actor=claims["sub"],recipient=inv.recipient,invitation_id=inv.id)
+    db.commit()
+    return {"ok":True}
+
+@app.post("/v1/team/member")
+def change_member(body:MembershipInput,claims=Depends(decode_identity),db:Session=Depends(get_db)):
+    ws=team_admin(claims,db,lock=True)
+    target=db.get(Membership,(ws.id,body.recipient),populate_existing=True)
+    if not target: raise HTTPException(404,"Member not found")
+    if body.recipient==claims["sub"]: raise HTTPException(409,"Ask another administrator to change your membership")
+    old=target.role
+    if old==body.role: return {"ok":True}
+    if old=="admin" and db.scalar(select(func.count(Membership.subject)).where(Membership.workspace_id==ws.id,Membership.role=="admin"))<=1:
+        raise HTTPException(409,"The last administrator cannot be removed")
+    if body.role is None: db.delete(target)
+    else: target.role=body.role
+    # Outstanding invitations issued by a demoted/revoked administrator
+    # are permanently revoked; re-granting admin cannot resurrect tokens.
+    if old=="admin" and body.role!="admin":
+        db.execute(update(Invitation).where(Invitation.workspace_id==ws.id,Invitation.issued_by==body.recipient,
+                   Invitation.consumed_at.is_(None),Invitation.revoked_at.is_(None)).values(revoked_at=utcnow()))
+    audit(db,ws,"membership.revoked" if body.role is None else "membership.role_changed",
+          actor=claims["sub"],recipient=body.recipient,previous_role=old,role=body.role)
+    db.commit()
+    return {"ok":True}
 
 def row(c):
     return {"id":c.id,"title":c.title,"product":c.product,"market":c.market,"description":c.description,

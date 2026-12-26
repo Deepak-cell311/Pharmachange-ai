@@ -3,12 +3,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHmac } from "node:crypto";
 import { authOptions } from "@/lib/auth";
 export const dynamic = "force-dynamic";
-const allowedRead = new Set(["me","changes","audit","billing","model","organizations"]);
+const allowedRead = new Set(["me","changes","audit","billing","model","organizations","team","team/identity"]);
+const allowedWrite = new Set(["changes","organizations","billing/demo-upgrade","team/invite","team/accept","team/member","team/revoke-invite"]);
 async function proxy(req:NextRequest, context:{params:Promise<{path:string[]}>}){
  const session=await getServerSession(authOptions);
  if(!session?.user?.id || !session.user.email) return NextResponse.json({detail:"Sign in required"},{status:401});
  const path=(await context.params).path.join("/");
- const ok=req.method==="GET"?allowedRead.has(path):path==="changes"||path==="organizations"||path==="billing/demo-upgrade"||/^changes\/\d+\/review$/.test(path);
+ const ok=req.method==="GET"?allowedRead.has(path):allowedWrite.has(path)||/^changes\/\d+\/review$/.test(path);
  if(!ok)return NextResponse.json({detail:"Not found"},{status:404});
  if(req.method==="POST") {
    const origin=req.headers.get("origin"), expected=process.env.NEXTAUTH_URL;

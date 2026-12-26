@@ -9,9 +9,10 @@
 | 0.3 | Dec 29 | Product/site/market master data, assignment, draft–submit–triage–review–approval–implementation–close, evidence, history | Legal state transitions, separation of duties, evidence/audit and concurrency tests pass |
 | 0.4 | Dec 30 | Evidence and document controls, AI feedback/retrieval, reports and in-app notifications | File and tenant access controls, safe AI abstention, reporting correctness and notifications verified |
 | 0.5-beta | Dec 31 | Integrated customer-style demo, usability, security, release and operations readiness | All critical tests pass, approved release record, rollback rehearsal, deployed HTTPS E2E smoke |
-| Handover | Jan 19 | Source, release history, Jira traceability, test evidence, operations runbook | All changes inventoried, gaps and limitations disclosed |
+| Product walkthrough | Jan 1 | Beginner-friendly Hinglish document and professional English PPT | Verified demo, architecture, QA and local setup |
+| Portfolio handover | Jan 2 | Source, release history, Jira traceability, test evidence, operations runbook | All changes inventoried, gaps and limitations disclosed |
 
-Accelerated target dates replace the prior January 2/9/15/18 dates. The original January 19 full portfolio handover remains. Schedule targets are conditional on actual readiness.
+Accelerated target dates replace the prior January 2/9/15/18 dates. The owner moved the full portfolio handover to January 2, 2027. Any subsequent work is tracked in an addendum before January 20. Schedule targets are conditional on actual readiness.
 
 No real patient, employer or regulated data, payment processing or external customer emails. Free demo infrastructure is suitable for fictional portfolio use only. Commercial regulated use requires qualified hosting, formal risk assessment and validation, independent QA/business sign-off, identity assurance, retention controls and applicable compliance assessment. Dates may move when gates fail.
 
@@ -36,3 +37,4 @@ No real patient, employer or regulated data, payment processing or external cust
 
 ## Required test/release artifacts
 - Story and acceptance criteria; development and review evidence; test plan and individual scripts; execution results with expected vs actual, evidence and defects; release notes; deployment plan and rollback; post-deployment smoke; residual risk and handover.
+

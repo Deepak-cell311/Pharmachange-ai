@@ -190,3 +190,65 @@ def test_role_permissions_server_side_seeded_memberships(client):
         db.delete(db.get(Membership,(org["id"],"account:role-reviewer")))
         db.commit()
     assert client.get("/v1/changes",headers=role_headers("reviewer")).status_code==404
+
+
+def test_secure_invitation_and_member_lifecycle(client):
+    from app.db import SessionLocal,Invitation
+    from datetime import timedelta
+    admin="account:team-admin"
+    recipient="account:team-recipient"
+    outsider="account:team-outsider"
+    oid=client.post("/v1/organizations",headers=headers(admin),json={"name":"Team workflow"}).json()["id"]
+    ah=headers(admin,org=oid); rh=headers(recipient,org=oid)
+    assert client.get("/v1/team/identity",headers=headers(recipient)).json()=={"recipient":recipient}
+    assert client.get("/v1/team/identity",headers=headers("demo:guest-other")).status_code==403
+    assert client.get("/v1/team",headers=headers(outsider,org=oid)).status_code==404
+    assert client.post("/v1/team/invite",headers=headers(admin),json={"recipient":recipient,"role":"reviewer"}).status_code==400
+    def issue(target, role="reviewer"):
+        r=client.post("/v1/team/invite",headers=ah,json={"recipient":target,"role":role})
+        assert r.status_code==201,r.text
+        return r.json()
+    invite=issue(recipient); token=invite["token"]
+    assert len(token)==43
+    assert client.post("/v1/team/invite",headers=ah,json={"recipient":recipient,"role":"admin"}).status_code==409
+    assert token not in client.get("/v1/team",headers=ah).text
+    assert token not in client.get("/v1/audit",headers=ah).text
+    with SessionLocal() as db:
+        inv=db.get(Invitation,invite["id"])
+        assert inv.token_hash==hashlib.sha256(token.encode()).hexdigest()
+    assert client.post("/v1/team/accept",headers=headers(outsider),json={"token":token}).status_code==404
+    assert client.post("/v1/team/accept",headers=headers("demo:guest-other"),json={"token":token}).status_code==403
+    assert client.post("/v1/team/accept",headers=rh,json={"token":token}).status_code==400
+    r=client.post("/v1/team/accept",headers=headers(recipient),json={"token":token})
+    assert r.status_code==200 and r.json()["role"]=="reviewer"
+    assert client.post("/v1/team/accept",headers=headers(recipient),json={"token":token}).status_code==404
+    assert client.get("/v1/changes",headers=rh).status_code==200
+    assert client.get("/v1/team",headers=rh).status_code==403
+    assert client.post("/v1/team/member",headers=rh,json={"recipient":recipient,"role":"admin"}).status_code==403
+    assert client.post("/v1/team/member",headers=ah,json={"recipient":admin,"role":None}).status_code==409
+    assert client.post("/v1/team/member",headers=ah,json={"recipient":recipient,"role":"requester"}).status_code==200
+    assert client.post("/v1/changes",headers=rh,json=example).status_code==201
+    assert client.post("/v1/team/member",headers=ah,json={"recipient":recipient,"role":None}).status_code==200
+    assert client.get("/v1/changes",headers=rh).status_code==404
+    assert client.post("/v1/changes",headers=rh,json=example).status_code==404
+    entries=client.get("/v1/audit",headers=ah).json()
+    assert entries[0]["action"]=="membership.revoked"
+    assert entries[0]["detail"]=={"actor":admin,"recipient":recipient,"previous_role":"requester","role":None}
+    expired=issue("account:expired")
+    with SessionLocal() as db:
+        db.get(Invitation,expired["id"]).expires_at=main.utcnow()-timedelta(seconds=1);db.commit()
+    assert client.post("/v1/team/accept",headers=headers("account:expired"),json={"token":expired["token"]}).status_code==404
+    revoked=issue("account:revoked")
+    foreign=client.post("/v1/organizations",headers=headers(outsider),json={"name":"Other org"}).json()["id"]
+    assert client.post("/v1/team/revoke-invite",headers=headers(outsider,org=foreign),json={"id":revoked["id"]}).status_code==404
+    assert client.post("/v1/team/revoke-invite",headers=ah,json={"id":revoked["id"]}).status_code==200
+    assert client.post("/v1/team/accept",headers=headers("account:revoked"),json={"token":revoked["token"]}).status_code==404
+    second=issue("account:second-admin","admin")
+    assert client.post("/v1/team/accept",headers=headers("account:second-admin"),json={"token":second["token"]}).status_code==200
+    outstanding=issue("account:unjoined")
+    new_admin=headers("account:second-admin",org=oid)
+    assert client.post("/v1/team/member",headers=new_admin,json={"recipient":admin,"role":"auditor"}).status_code==200
+    assert client.get("/v1/team",headers=ah).status_code==403
+    assert client.post("/v1/team/accept",headers=headers("account:unjoined"),json={"token":outstanding["token"]}).status_code==404
+    assert client.post("/v1/team/member",headers=new_admin,json={"recipient":admin,"role":"admin"}).status_code==200
+    assert client.post("/v1/team/accept",headers=headers("account:unjoined"),json={"token":outstanding["token"]}).status_code==404
