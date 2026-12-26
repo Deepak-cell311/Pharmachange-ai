@@ -1,0 +1,5 @@
+services:
+  backend:
+    image: ${IMAGE_PREFIX:?set ghcr repository prefix}-api:${RELEASE_TAG:?set release tag}
+  frontend:
+    image: ${IMAGE_PREFIX:?set ghcr repository prefix}-web:${RELEASE_TAG:?set release tag}

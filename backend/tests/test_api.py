@@ -1,0 +1,92 @@
+import os, tempfile, pathlib, time, hmac, hashlib, base64, json
+import pytest
+from fastapi.testclient import TestClient
+
+tmp = tempfile.TemporaryDirectory()
+os.environ["DATABASE_URL"] = "sqlite:///" + str(pathlib.Path(tmp.name)/"test.db")
+os.environ["SERVICE_SECRET"] = "test-only-secret-not-for-production-1234"
+os.environ["REDIS_URL"] = "redis://127.0.0.1:1/0"
+from app.main import app
+from app import main
+from app.ml import train, ARTIFACTS, Predictor, dataset
+
+class MemoryCache:
+    def __init__(self): self.data={}
+    def get(self,key): return self.data.get(key)
+    def setex(self,key,ttl,value): self.data[key]=value
+    def ping(self): return True
+
+def headers(sub="google:alice", exp=None):
+    payload=base64.urlsafe_b64encode(json.dumps({"sub":sub,"email":sub.replace(":","_")+"@example.invalid","name":"Test customer","exp":exp or int(time.time())+60}).encode()).decode().rstrip("=")
+    signature=hmac.new(os.environ["SERVICE_SECRET"].encode(),payload.encode(),hashlib.sha256).hexdigest()
+    return {"X-Identity":payload+"."+signature}
+
+example={"title":"Manufacturing site transfer","product":"Demo Tablet","market":"Fictional India","description":"Transfer sterile filling to a new production line. Multiple functions affected and impact assessment is pending."}
+
+@pytest.fixture(scope="module")
+def client():
+    if not (ARTIFACTS/"models.joblib").exists(): train()
+    main.CACHE=MemoryCache()
+    with TestClient(app) as c: yield c
+
+def test_health(client):
+    r=client.get("/health")
+    assert r.status_code==200 and r.json()["database"] and r.json()["model"]
+
+def test_auth_and_expiry(client):
+    assert client.get("/v1/changes").status_code==401
+    assert client.get("/v1/changes",headers={"X-Identity":"invalid.fake"}).status_code==401
+    assert client.get("/v1/changes",headers=headers(exp=int(time.time())-100)).status_code==401
+    assert client.get("/v1/me",headers=headers()).status_code==200
+
+def test_create_cache_and_isolation(client):
+    r=client.post("/v1/changes",json=example,headers=headers())
+    assert r.status_code==201
+    c=r.json()
+    assert c["prediction"]["requires_human_review"] is True and c["evidence"]
+    r2=client.post("/v1/changes",json=example,headers=headers())
+    assert r2.status_code==201
+    audit=client.get("/v1/audit",headers=headers()).json()
+    assert audit[0]["detail"]["cache_hit"] is True
+    assert client.get("/v1/changes",headers=headers("google:bob")).json()==[]
+    assert client.post(f"/v1/changes/{c['id']}/review",headers=headers("google:bob"),json={"area":"Manufacturing","note":"Not permitted", "decision":"In review","completed":[]}).status_code==404
+
+def test_review_readiness_and_audit(client):
+    c=client.post("/v1/changes",headers=headers("google:reviewer"),json=example).json()
+    body={"area":c["area"],"decision":"Evidence ready","note":"Fictional evidence reviewed","completed":[]}
+    assert client.post(f"/v1/changes/{c['id']}/review",headers=headers("google:reviewer"),json=body).status_code==409
+    if c["area"]=="Manual triage":
+        updated=client.post(f"/v1/changes/{c['id']}/review",headers=headers("google:reviewer"),json={**body,"area":"Manufacturing","decision":"In review"}).json()
+        c=updated; body["area"]="Manufacturing"
+    body["completed"]=list(range(len(c["evidence"])))
+    r=client.post(f"/v1/changes/{c['id']}/review",headers=headers("google:reviewer"),json=body)
+    assert r.status_code==200 and r.json()["status"]=="Evidence ready"
+    assert all(e["done"] for e in r.json()["evidence"])
+    assert client.get("/v1/audit",headers=headers("google:reviewer")).json()[0]["action"]=="change.reviewed"
+
+def test_validation(client):
+    assert client.post("/v1/changes",headers=headers(),json={**example,"description":"short"}).status_code==422
+    assert client.post("/v1/changes",headers=headers(),json={**example,"title":" "}).status_code==422
+
+def test_demo_billing_idempotency(client):
+    h=headers("google:billing")
+    for _ in range(2): assert client.post("/v1/billing/demo-upgrade",headers=h,json={}).status_code==200
+    result=client.get("/v1/billing",headers=h).json()
+    assert result["demo_only"] and len(result["invoices"])==1 and result["invoices"][0]["amount_paise"]==499900
+    assert client.get("/v1/billing",headers=headers("google:other")).json()["invoices"]==[]
+
+def test_models_and_abstention(client):
+    result=client.get("/v1/model",headers=headers()).json()
+    assert result["test_samples"]>0 and result["held_out_priority_templates"]>0
+    prediction=Predictor().predict("zxq jjjzz no meaningful input")
+    assert prediction["requires_human_review"] and prediction["abstained"]
+
+
+def test_area_correction_resets_evidence(client):
+    h=headers("google:corrector")
+    c=client.post("/v1/changes",headers=h,json=example).json()
+    area="Quality Control" if c["area"]!="Quality Control" else "Supply Chain"
+    body={"area":area,"decision":"Evidence ready","note":"Corrected by human","completed":list(range(len(c["evidence"])))}
+    assert client.post(f"/v1/changes/{c['id']}/review",headers=h,json=body).status_code==409
+    r=client.post(f"/v1/changes/{c['id']}/review",headers=h,json={**body,"decision":"In review"})
+    assert r.status_code==200 and r.json()["area"]==area and not any(e["done"] for e in r.json()["evidence"])

@@ -1,0 +1,162 @@
+{
+  "version": "synthetic-v1",
+  "source": "synthetic fictional templates",
+  "samples": 900,
+  "train_samples": 540,
+  "test_samples": 45,
+  "held_out_scenarios": 15,
+  "held_out_priority_templates": 3,
+  "unused_mixed_partitions": 315,
+  "models": {
+    "area": {
+      "macro_f1": 0.6543887030843554,
+      "classes": [
+        "Manufacturing",
+        "Quality Control",
+        "Quality Systems",
+        "Regulatory Affairs",
+        "Supply Chain"
+      ],
+      "confusion_matrix": [
+        [
+          6,
+          0,
+          0,
+          0,
+          3
+        ],
+        [
+          0,
+          7,
+          0,
+          1,
+          1
+        ],
+        [
+          0,
+          5,
+          2,
+          0,
+          2
+        ],
+        [
+          0,
+          0,
+          0,
+          8,
+          1
+        ],
+        [
+          0,
+          0,
+          2,
+          0,
+          7
+        ]
+      ],
+      "per_class": {
+        "Manufacturing": {
+          "precision": 1.0,
+          "recall": 0.6666666666666666,
+          "f1-score": 0.8,
+          "support": 9.0
+        },
+        "Quality Control": {
+          "precision": 0.5833333333333334,
+          "recall": 0.7777777777777778,
+          "f1-score": 0.6666666666666666,
+          "support": 9.0
+        },
+        "Quality Systems": {
+          "precision": 0.5,
+          "recall": 0.2222222222222222,
+          "f1-score": 0.3076923076923077,
+          "support": 9.0
+        },
+        "Regulatory Affairs": {
+          "precision": 0.8888888888888888,
+          "recall": 0.8888888888888888,
+          "f1-score": 0.8888888888888888,
+          "support": 9.0
+        },
+        "Supply Chain": {
+          "precision": 0.5,
+          "recall": 0.7777777777777778,
+          "f1-score": 0.6086956521739131,
+          "support": 9.0
+        },
+        "accuracy": 0.6666666666666666,
+        "macro avg": {
+          "precision": 0.6944444444444444,
+          "recall": 0.6666666666666666,
+          "f1-score": 0.6543887030843554,
+          "support": 45.0
+        },
+        "weighted avg": {
+          "precision": 0.6944444444444444,
+          "recall": 0.6666666666666666,
+          "f1-score": 0.6543887030843553,
+          "support": 45.0
+        }
+      }
+    },
+    "priority": {
+      "macro_f1": 0.522289766970618,
+      "classes": [
+        "Elevated",
+        "Routine",
+        "Urgent review"
+      ],
+      "confusion_matrix": [
+        [
+          0,
+          15,
+          0
+        ],
+        [
+          0,
+          15,
+          0
+        ],
+        [
+          0,
+          2,
+          13
+        ]
+      ],
+      "per_class": {
+        "Elevated": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 15.0
+        },
+        "Routine": {
+          "precision": 0.46875,
+          "recall": 1.0,
+          "f1-score": 0.6382978723404256,
+          "support": 15.0
+        },
+        "Urgent review": {
+          "precision": 1.0,
+          "recall": 0.8666666666666667,
+          "f1-score": 0.9285714285714286,
+          "support": 15.0
+        },
+        "accuracy": 0.6222222222222222,
+        "macro avg": {
+          "precision": 0.4895833333333333,
+          "recall": 0.6222222222222222,
+          "f1-score": 0.522289766970618,
+          "support": 45.0
+        },
+        "weighted avg": {
+          "precision": 0.4895833333333333,
+          "recall": 0.6222222222222222,
+          "f1-score": 0.522289766970618,
+          "support": 45.0
+        }
+      }
+    }
+  }
+}

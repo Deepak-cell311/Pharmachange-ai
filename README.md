@@ -1,1 +1,253 @@
-# Pharmachange-ai
+# PharmaChange AI
+
+**AI-assisted pharmaceutical change-impact triage & submission-readiness workspace**
+
+A customer-oriented full-stack SaaS prototype for regulatory affairs, quality systems, supply chain, manufacturing and quality control teams. Built for an engineering portfolio using fictional scenarios, never employer or client data.
+
+> This product is an educational proof of concept. It does not determine legal/regulatory filing requirements, approve changes, authorize batch release or establish GxP compliance. A qualified human makes the assessment. No live payments or medical data are processed.
+
+## The problem
+
+A planned manufacturing, labeling, testing, supplier, or quality-process change can require input from several departments. Unstructured requests create back-and-forth, missing evidence and inconsistent assignment. Customers need a repeatable way to collect information, suggest a responsible function, record decisions and see which evidence is missing.
+
+**PharmaChange AI** turns a free-text change request into a structured review workspace: two self-trained classifiers suggest a primary reviewer function and relative review urgency; an evidence checklist prompts a human to validate the result; a persistent record captures the original suggestion, reviewer edits, and timestamped activity. The system does not issue regulatory instructions.
+
+## What the customer can do
+
+| Feature | Behavior | Implementation |
+| --- | --- | --- |
+| Sign up / sign in | First Google sign-in creates a personal workspace; returning users access their existing workspace. A local-only demo account provides a zero-credential walkthrough. | NextAuth Google OAuth, signed JWT sessions, first-use provisioning in FastAPI |
+| Customer dashboard | Total, ongoing, evidence-ready and urgent-review changes; recent cases. | Next.js responsive dashboard with FastAPI data |
+| Change intake | Enter a title, affected product, fictional market and detailed description; select a sample to try the product. | Validated JSON API and PostgreSQL records |
+| AI function routing | Classify into Manufacturing, QC, Regulatory Affairs, Supply Chain, Quality Systems; abstain on low confidence. | Locally trained TF-IDF + logistic regression |
+| AI urgency suggestion | Classify review urgency as Routine, Elevated, or Urgent review; low confidence requires manual review. | Separate locally trained text classifier |
+| Evidence readiness | Track a function-specific evidence checklist and reviewer comments. Evidence-ready status requires checked items and a human-selected function. | Persistent checklist, API validation, review status transition |
+| Audit history | Change creation, reviewer decisions and demo billing are recorded with timestamps. | Postgres audit_events; application-level history, not tamper-proof regulated audit |
+| AI evaluation | View class labels, held-out synthetic metrics and confusion matrices. | Training report exposed through authenticated API |
+| Subscription | Simulate a SaaS plan upgrade with a persistent invoice ledger. | Integer paise, currency, unique reference and simulated status in Postgres. No actual gateway or card storage. |
+| Tenant data isolation | A customer cannot retrieve or review another workspace's cases. | Server-derived subject, workspace-scoped DB queries; tested |
+| Cache | Same normalized text/model version can reuse prediction briefly; no persistent raw-text cache. | Redis TTL cache, fallback to model inference if unavailable |
+
+## Product screenshots
+
+These are captured from a working local browser demo using fictional data.
+
+![Customer dashboard](docs/screenshots/dashboard.png)
+
+![Change review](docs/screenshots/assessment.png)
+
+More: [login](docs/screenshots/login.png) · [model evaluation](docs/screenshots/model.png).
+
+## Demo flow
+
+1. Start the Compose stack and select **Explore the local demo**.
+2. Open **New assessment** and choose **Use fictional example**.
+3. Submit the change; inspect the function, urgency, model score and suggested checklist.
+4. Select the actual review function, check evidence items and record a reviewer note.
+5. Save the decision. "Evidence ready" is a workspace workflow status, not a regulatory approval.
+6. Open **Audit trail** to see the actions. Open **AI model** to inspect the evaluation.
+7. Open **Billing** and simulate a plan upgrade; the invoice is recorded once and no money is charged.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser --> Next[Next.js dashboard and secure proxy]
+    Next <-->|OAuth sign-in| Google[Google]
+    Next -->|short-lived HMAC identity| API[Python FastAPI]
+    API --> Postgres[(PostgreSQL)]
+    API --> Redis[(Redis cache)]
+    API --> ML[Local trained ML models]
+    Synth[Synthetic scenario templates] -->|train locally| ML
+```
+
+| Layer | Stack | Role |
+| --- | --- | --- |
+| UI + backend-for-frontend | Next.js 16, React 19, TypeScript | UI, Google authentication and server proxy |
+| Service | Python 3.12, FastAPI, Pydantic | Validation, classification, scoped APIs and review logic |
+| Persistence | PostgreSQL 17, SQLAlchemy, psycopg | Customers, cases, audit, demo payments |
+| Cache | Redis 7 | 15-minute prediction cache, optional for resilience |
+| ML | scikit-learn, TF-IDF, logistic regression, joblib | Two locally trained, reproducible models; no AI API |
+| DevOps | Docker, Compose, GitHub Actions, GHCR | Build, health checks, regression tests, manual release and deployment |
+
+Full design and security notes: [docs/architecture.md](docs/architecture.md).
+
+## Run locally (recommended)
+
+**Prerequisites:** Docker Engine/Desktop with Docker Compose v2, Python 3 (only for generating configuration), and Git.
+
+```bash
+git clone https://github.com/Deepak-cell311/Pharmachange-ai.git
+cd Pharmachange-ai
+python scripts/init-env.py
+docker compose up --build -d --wait
+docker compose ps
+```
+
+Visit **http://localhost:3000**. The generated `.env` enables a local shared demo account and creates random credentials. The frontend listens on localhost; PostgreSQL, Redis and FastAPI remain on the Compose private network. Never expose demo mode publicly. To stop:
+
+```bash
+docker compose down
+# Optional destructive reset of fictional data only:
+# docker compose down -v
+```
+
+### Google sign-in and sign-up
+
+Create your own Google OAuth 2.0 web application credentials in Google Cloud Console. Configure an authorized redirect URI exactly matching `http://localhost:3000/api/auth/callback/google`. Add OAuth consent-screen test users as necessary. Put the client ID and client secret into your local `.env` (never Git). Set `DEMO_MODE=false` to disable demo login.
+
+```dotenv
+GOOGLE_CLIENT_ID=your-own-client-id
+GOOGLE_CLIENT_SECRET=your-own-client-secret
+NEXTAUTH_URL=http://localhost:3000
+DEMO_MODE=false
+```
+
+Recreate the frontend: `docker compose up -d --force-recreate frontend`. For a real host use HTTPS, a canonical `NEXTAUTH_URL` and the matching Google callback URL. Keep the signing and session secrets distinct. OAuth configuration requires your own Google credentials; do not post them or use real customer identities in the portfolio.
+
+### Development without Docker
+
+Docker is the intended product deployment. SQLite is supported solely for local testing/development. A Redis server is optional in SQLite mode; cache failures fall back automatically.
+
+**Terminal 1** (Python):
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r backend/requirements-dev.txt
+cd backend
+python -m app.ml
+export SERVICE_SECRET=$(python -c 'import secrets;print(secrets.token_hex(32))')
+echo "Copy this local-only secret into Terminal 2: $SERVICE_SECRET"
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+**Terminal 2** (Node 24):
+
+```bash
+cd frontend
+npm ci
+export NEXTAUTH_URL=http://localhost:3000
+export NEXTAUTH_SECRET=$(python -c 'import secrets;print(secrets.token_hex(32))')
+export SERVICE_SECRET='<same local secret from Terminal 1>'
+export BACKEND_URL=http://127.0.0.1:8000
+export DEMO_MODE=true
+npm run dev
+```
+
+In Windows PowerShell, use `.venv\Scripts\Activate.ps1` and `$env:VARIABLE = "value"` instead of Bash `export`. Do not commit generated environment files.
+
+## How the AI is trained
+
+1. **Data generation:** `backend/app/ml.py` creates fictional change scenarios across five review functions and three urgency classes using seeded, deterministic templates. No patient records, company examples, downloaded proprietary material or AI-generated external inference API.
+2. **Split:** Hold out entire change scenario groups and separate urgency phrase templates. The test set contains only the intersections of held-out groups and phrases. Mixed partitions are omitted to avoid overlap.
+3. **Feature extraction:** TF-IDF word/bigram and character n-gram features, fitted on training data only.
+4. **Training:** A separate multiclass logistic regression for each target (review function and urgency).
+5. **Evaluation:** Macro-F1, per-class precision/recall and confusion matrices are saved to `backend/artifacts/metrics.json`; inspect the model evaluation page.
+6. **Serialization:** Joblib packages models produced locally by this training routine. Do not load arbitrary third-party model files (pickle serialization can execute code).
+7. **Inference:** The trained local models output ranked labels. A conservative score threshold can cause abstention, requiring manual triage; all results require human review.
+8. **Feedback:** The human-selected function and reviewer note are stored separately from the model prediction. Future datasets can be created from explicitly approved, de-identified feedback, with independent held-out evaluation. Automatic retraining on customer inputs is intentionally disabled.
+
+Run the training and evaluation independently:
+
+```bash
+cd backend
+python -m app.ml
+cat artifacts/metrics.json
+```
+
+**Important:** The metrics describe synthetic held-out templates, not real-world effectiveness. The data is intentionally small and simplified. Probabilities are not calibrated; recommendations are not regulatory classifications. For real use, obtain authorized, representative reviewed examples, predefine evaluation, calibration, performance thresholds, drift monitoring, change control, model versioning, human oversight and independent validation.
+
+**Initial synthetic evaluation:** the generated dataset contains 900 examples, with 540 training rows and 45 doubly-held-out test rows; 315 mixed rows are excluded. Macro F1 is approximately 0.65 for function and 0.52 for urgency. These results demonstrate that the system works but the models are not accurate enough for unsupervised operational decisions. A human review is required.
+
+## API surface
+
+Requests through the frontend proxy use the signed server identity. The backend is private within Compose. OpenAPI docs in local development are available at http://localhost:8000/docs; authenticated endpoints still require valid service identity.
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| GET | /health | Readiness, model version, DB and cache status |
+| GET | /v1/me | Provision or retrieve customer workspace |
+| GET | /v1/changes | List workspace changes |
+| POST | /v1/changes | Create and classify a change |
+| POST | /v1/changes/{id}/review | Store evidence and human review |
+| GET | /v1/audit | List workspace audit events |
+| GET | /v1/model | Read synthetic evaluation report |
+| GET | /v1/billing | Get demo subscription and invoices |
+| POST | /v1/billing/demo-upgrade | Record an idempotent demo upgrade |
+
+Review `backend/app/db.py` for the relational schema. SQLite and Postgres share SQLAlchemy models; production should use controlled database migrations rather than demo schema bootstrap.
+
+## Testing
+
+```bash
+cd backend
+python -m app.ml
+python -m pytest -q
+cd ../frontend
+npm ci
+npm run typecheck
+npm run build
+```
+
+Tests exercise health, invalid/expired identities, workspace isolation, classifier generation, cache path, required evidence, audit entries, input validation, billing idempotency, and low-confidence handling. The automated Python regression suite uses an isolated temporary SQLite database and in-memory Redis test double. The Compose job separately exercises real PostgreSQL and Redis readiness. Google account sign-in requires the owner's OAuth credentials and consent; it cannot be verified with fabricated credentials.
+
+## CI/CD
+
+**CI:** `.github/workflows/ci.yml` on pull requests and pushes to main runs training, backend regression tests, frontend type checking/build, and a disposable Compose stack smoke check with PostgreSQL and Redis. A metrics artifact is saved for inspection.
+
+**CD release path:** after passing CI, a maintainer manually starts **Build release images** and supplies a version tag such as `v0.1.0`. It builds both containers and publishes tagged images to GitHub Container Registry using GitHub's scoped workflow token. The job is restricted to main. No cloud credentials are needed; nothing is deployed automatically.
+
+**Deploy to a Docker host** (only on an approved environment; use TLS and disable demo auth if accessible externally):
+
+```bash
+python scripts/init-env.py  # first deployment only
+export IMAGE_PREFIX=ghcr.io/deepak-cell311/pharmachange-ai
+export RELEASE_TAG=v0.1.0
+# Authenticate with GHCR if the release images are private.
+bash scripts/deploy-release.sh
+```
+
+Rollback by choosing the preceding verified release tag and rerunning the deployment script. Because database schema bootstrap is for the prototype, production rollback requires controlled migrations and verified backups. Never use `docker compose down -v` on live data.
+
+## Operational runbook
+
+| Symptom | First check | Response |
+| --- | --- | --- |
+| Frontend 503 | `docker compose ps`, backend logs; service secret match | Restore backend readiness and verify the service signing configuration. |
+| Google sign-in fails | Exact authorized callback URL, client ID, consent config | Correct local OAuth settings; do not share credentials. |
+| DB unavailable | PostgreSQL health, storage, connection configuration | Resolve the underlying failure and verify readiness before allowing writes. |
+| Redis unavailable | `docker compose exec redis redis-cli ping` | Inference continues uncached; restore the cache and check latency. |
+| Model fails to load | Backend build logs and versioned training report | Build a fresh artifact via the local training pipeline; never download untrusted joblib files. |
+| Incorrect suggestion | Original prediction and reviewer note | Human corrects the function; log safe feedback and evaluate before retraining. |
+
+## Repository layout
+
+```text
+pharmachange-ai/
+├── frontend/               Next.js UI, authentication, API proxy
+├── backend/
+│   ├── app/                FastAPI service, DB schema, training and inference
+│   ├── artifacts/          Evaluation report, regenerated model (not committed)
+│   └── tests/              Regression test suite
+├── docs/                   Architecture and security design
+├── scripts/                Local credential generation and release deployment
+├── .github/workflows/      CI and manual container release
+├── compose.yaml            Local customer-product stack
+├── compose.release.yaml    Release image override
+└── README.md               Product and engineering guide
+```
+
+## Next steps for enterprise pilots
+
+- Back up/restore data and implement reviewed migrations; separate customer organizations, users and roles.
+- Build configurable evidence rules with qualified subject-matter experts, version control and reviewer segregation.
+- Enable TLS, centralized logs/metrics, alerting, rate limits, immutable audit controls, security scans and secret rotation.
+- Train/calibrate models on authorized, representative and de-identified records with independent validation.
+- Integrate with a permitted regulatory/quality system via an approved connector, never by copying company information.
+- Integrate a real payment gateway only if necessary with its tokenized checkout and verified webhooks; do not store card data.
+- Conduct formal security, privacy, quality and regulatory assessments before using it in a regulated workflow.
+
+## Project limitations and status
+
+This repository is a **portfolio prototype**, not an approved commercial pharma system. The checklist templates are illustrative and cannot establish submission readiness, compliance or legal obligations. The app currently models one workspace per authenticated user, not enterprise teams; the audit history is database-backed but not immutable; invoices are simulated; Redis is on an isolated local network without password/TLS; Google sign-in needs OAuth setup. Documentation distinguishes locally verified behavior from anything requiring a CI runner, Docker, OAuth credentials or a real deployment. See the [verification log](docs/verification.md).
