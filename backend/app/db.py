@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import create_engine, String, Text, Integer, DateTime, JSON, Boolean, ForeignKey, UniqueConstraint
+from sqlalchemy import create_engine, String, Text, Integer, DateTime, JSON, Boolean, ForeignKey, UniqueConstraint, CheckConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 import os
 
@@ -31,6 +31,35 @@ class Workspace(Base):
     email: Mapped[str] = mapped_column(String(255))
     plan: Mapped[str] = mapped_column(String(30), default="demo")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class Organization(Base):
+    """Separate tenant workspace; never implicitly migrate personal records."""
+    __tablename__ = "organizations"
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
+    created_by: Mapped[str] = mapped_column(String(255), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class Membership(Base):
+    __tablename__ = "organization_memberships"
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("organizations.workspace_id"), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(255), primary_key=True, index=True)
+    role: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("role IN ('admin','requester','reviewer','approver','auditor')", name="valid_membership_role"),)
+
+class Invitation(Base):
+    __tablename__ = "organization_invitations"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("organizations.workspace_id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    recipient: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(20))
+    issued_by: Mapped[str] = mapped_column(String(255))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("role IN ('admin','requester','reviewer','approver','auditor')", name="valid_invite_role"),)
 
 class Change(Base):
     __tablename__ = "changes"

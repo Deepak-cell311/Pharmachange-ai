@@ -30,7 +30,9 @@ A planned manufacturing, labeling, testing, supplier, or quality-process change 
 | AI evaluation | View class labels, held-out synthetic metrics and confusion matrices. | Training report exposed through authenticated API |
 | Subscription | Simulate a SaaS plan upgrade with a persistent invoice ledger. | Integer paise, currency, unique reference and simulated status in Postgres. No actual gateway or card storage. |
 | Tenant data isolation | A customer cannot retrieve or review another workspace's cases. | Server-derived subject, workspace-scoped DB queries; tested |
-| Cache | Same normalized text/model version can reuse prediction briefly; no persistent raw-text cache. | Redis TTL cache, fallback to model inference if unavailable |
+| Organization workspaces (release candidate 0.2) | Persistent account owners can create a separate fictional organization, switch between personal and organization records, and retain admin membership. Guest organization access is denied. | Membership-scoped authorization on every request; organization data and prediction cache separately scoped; no implicit transfer. Member invitations, role management and versioned additive migrations are on the 0.2 candidate; integrated release validation remains pending. |
+| Team access (release candidate 0.2) | Admin assigns one of five roles via a 24-hour, single-use account-bound token, changes or revokes access. | Token hash only, atomic acceptance, signed account subject, role rechecked server-side, audit before/after. No email delivery or email ownership verification. |
+| Cache | Same workspace and normalized text/model version can reuse prediction briefly; no persistent raw-text cache. | Redis TTL cache, fallback to model inference if unavailable |
 
 ## Product screenshots
 
@@ -95,6 +97,62 @@ docker compose down
 # Optional destructive reset of fictional data only:
 # docker compose down -v
 ```
+
+### Windows PowerShell quickstart
+
+Install Git, Python 3.12, and Docker Desktop with the WSL 2 Linux-container backend. Start Docker Desktop and wait until the engine is ready. From PowerShell:
+
+```powershell
+git --version
+py -3.12 --version
+docker version
+docker compose version
+git clone https://github.com/Deepak-cell311/Pharmachange-ai.git
+Set-Location Pharmachange-ai
+py -3.12 scripts/init-env.py
+docker compose up --build -d --wait
+docker compose ps
+Invoke-RestMethod http://localhost:3000/api/health
+Start-Process http://localhost:3000
+```
+
+If already cloned, use your existing folder instead. If `.env` exists, skip initialization; it preserves the credentials. Do not print or commit `.env`. Health should report database and cache true and a model version; release 0.2 candidate also reports schema_version 3. Register a fictional user with a unique password and log in again to verify persistence; the local demo button uses a shared account, not isolated hosted guests. On the 0.2 candidate only, create an organization, register a second fictional user, copy their account reference from **Join an organization**, issue an invitation as the admin and accept it as the second user. Check role restrictions and revocation. No emails are sent.
+
+### WSL (Ubuntu) quickstart
+
+Enable Docker Desktop's WSL integration for your distribution, start it, then open Ubuntu. Use Linux home storage (not a Windows-mounted directory) for faster development.
+
+```bash
+sudo apt update
+sudo apt install -y git python3
+docker version
+docker compose version
+git clone https://github.com/Deepak-cell311/Pharmachange-ai.git
+cd Pharmachange-ai
+python3 scripts/init-env.py
+docker compose up --build -d --wait
+docker compose ps
+curl -fsS http://localhost:3000/api/health
+```
+
+Open http://localhost:3000 in your Windows browser. PostgreSQL and Redis are configured by Compose; no extra host installation, port exposure or hosted account is required.
+
+### Local checks and troubleshooting
+
+```bash
+docker compose logs --tail=100 backend frontend
+docker compose exec postgres pg_isready -U pharma -d pharmachange
+docker compose exec redis redis-cli ping
+docker compose down
+```
+
+- Docker daemon unavailable: start Docker Desktop; confirm Linux containers and WSL integration. Run `docker version` again.
+- Port 3000 already in use: stop the conflicting app or deliberately adjust the port mapping and matching NEXTAUTH_URL before recreating the frontend.
+- Database authentication fails: retain the original generated PostgreSQL password for an existing volume; never regenerate credentials blindly. Inspect logs without sharing secrets.
+- A failed health check: inspect backend and postgres logs first; Redis should reply PONG. For a test-only SQLite setup, cache failure is allowed; it is not the supported full-stack profile.
+- `docker compose down` keeps data. **Do not** run `docker compose down -v` unless deliberately deleting all local fictional database records. Never run it against a customer or hosted database.
+
+The Compose profile is validated on Linux CI. Windows and WSL instructions are command-checked against the repository; native Windows/WSL execution has not yet been verified.
 
 ### Google sign-in and sign-up
 
@@ -172,6 +230,10 @@ Requests through the frontend proxy use the signed server identity. The backend 
 | --- | --- | --- |
 | GET | /health | Readiness, model version, DB and cache status |
 | GET | /v1/me | Provision or retrieve customer workspace |
+| GET | /v1/team/identity | Copy own persistent account reference |
+| GET | /v1/team | Admin-only team list and redacted invitation history |
+| POST | /v1/team/invite, /v1/team/accept | Create and accept account-bound invitations |
+| POST | /v1/team/member, /v1/team/revoke-invite | Change/revoke membership and revoke pending invitation |
 | GET | /v1/changes | List workspace changes |
 | POST | /v1/changes | Create and classify a change |
 | POST | /v1/changes/{id}/review | Store evidence and human review |
@@ -180,7 +242,7 @@ Requests through the frontend proxy use the signed server identity. The backend 
 | GET | /v1/billing | Get demo subscription and invoices |
 | POST | /v1/billing/demo-upgrade | Record an idempotent demo upgrade |
 
-Review `backend/app/db.py` for the relational schema. SQLite and Postgres share SQLAlchemy models; production should use controlled database migrations rather than demo schema bootstrap.
+Review `backend/app/db.py` for the relational schema. SQLite and Postgres share SQLAlchemy models. Release 0.2 uses a versioned, additive schema runner rather than startup create_all; see [migration and recovery](docs/enterprise/migration-recovery.md).
 
 ## Testing
 
@@ -195,6 +257,10 @@ npm run build
 ```
 
 Tests exercise health, invalid/expired identities, workspace isolation, classifier generation, cache path, required evidence, audit entries, input validation, billing idempotency, and low-confidence handling. The automated Python regression suite uses an isolated temporary SQLite database and in-memory Redis test double. The Compose job separately exercises real PostgreSQL and Redis readiness. Google account sign-in requires the owner's OAuth credentials and consent; it cannot be verified with fabricated credentials.
+
+### Integrated browser QA (release candidate 0.2)
+
+Hosted-smoke CI runs a real Chromium browser against a disposable full-stack instance. The five role sessions verify signup, organization ownership, invitation acceptance, authorized UI/API actions, denied cross-tenant requests, sign-out/re-login, demotion and revocation, audit and token redaction. The script refuses public URLs. For a disposable local profile only, install the pinned QA dependency with `python -m pip install playwright==1.62.0`, then `python -m playwright install chromium`; set SMOKE_BASE to the disposable hosted-style profile URL (fresh guest enabled) and run `python scripts/qa-browser-0.2.py`. It creates synthetic test records; do not use it with real customer data or your own hosted app.
 
 ## CI/CD
 
@@ -212,7 +278,11 @@ export RELEASE_TAG=v0.1.0
 bash scripts/deploy-release.sh
 ```
 
-Rollback by choosing the preceding verified release tag and rerunning the deployment script. Because database schema bootstrap is for the prototype, production rollback requires controlled migrations and verified backups. Never use `docker compose down -v` on live data.
+Rollback by choosing the preceding verified release tag and rerunning the deployment script. 0.2 schema revisions are additive and compatible with the previous personal-workspace app; leave new tables intact during application rollback. Review recovery plan and verify backups before schema changes. Never use `docker compose down -v` on live data.
+
+## Database migrations and recovery
+
+Release 0.2 runs three explicit schema revisions under a database transaction lock, validates recognized legacy schema before adopting it, and records applied revisions in `schema_revisions`. Existing personal records are untouched. Startup refuses partial, drifted or unknown schema versions instead of attempting destructive fixes. Check `schema_version` in /api/health; candidate expected value is 3. SQLite tests cover fresh install, upgrades, backup/restore, concurrent migration and drift refusal; CI additionally rehearses a real PostgreSQL dump/restore on disposable synthetic databases. See [operator runbook](docs/enterprise/migration-recovery.md).
 
 ## Operational runbook
 
@@ -244,7 +314,7 @@ pharmachange-ai/
 
 ## Next steps for enterprise pilots
 
-- Back up/restore data and implement reviewed migrations; separate customer organizations, users and roles.
+- Verify backup/restore and expand reviewed migration controls; finish release validation of customer organizations, users and roles.
 - Build configurable evidence rules with qualified subject-matter experts, version control and reviewer segregation.
 - Enable TLS, centralized logs/metrics, alerting, rate limits, immutable audit controls, security scans and secret rotation.
 - Train/calibrate models on authorized, representative and de-identified records with independent validation.
@@ -254,7 +324,7 @@ pharmachange-ai/
 
 ## Project limitations and status
 
-This repository is a **portfolio prototype**, not an approved commercial pharma system. The checklist templates are illustrative and cannot establish submission readiness, compliance or legal obligations. The app currently models one workspace per authenticated user, not enterprise teams; the audit history is database-backed but not immutable; invoices are simulated; Redis is on an isolated local network without password/TLS; Email/password accounts work with persistent password hashes, but email ownership verification, account recovery, multi-factor auth and enterprise account management are not yet implemented. Google sign-in needs OAuth setup. Documentation distinguishes locally verified behavior from anything requiring a CI runner, Docker, OAuth credentials or a real deployment. See the [verification log](docs/verification.md).
+This repository is a **portfolio prototype**, not an approved commercial pharma system. The checklist templates are illustrative and cannot establish submission readiness, compliance or legal obligations. The live 0.1 app models personal workspaces; release candidate 0.2 adds separate organization workspaces and team access, not yet publicly deployed; the audit history is database-backed but not immutable; invoices are simulated; Redis is on an isolated local network without password/TLS; Email/password accounts work with persistent password hashes, but email ownership verification, account recovery, multi-factor auth and enterprise account management are not yet implemented. Google sign-in needs OAuth setup. Documentation distinguishes locally verified behavior from anything requiring a CI runner, Docker, OAuth credentials or a real deployment. See the [verification log](docs/verification.md).
 
 ### Shareable cloud demo hosting
 
