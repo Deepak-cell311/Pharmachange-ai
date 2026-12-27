@@ -258,6 +258,10 @@ npm run build
 
 Tests exercise health, invalid/expired identities, workspace isolation, classifier generation, cache path, required evidence, audit entries, input validation, billing idempotency, and low-confidence handling. The automated Python regression suite uses an isolated temporary SQLite database and in-memory Redis test double. The Compose job separately exercises real PostgreSQL and Redis readiness. Google account sign-in requires the owner's OAuth credentials and consent; it cannot be verified with fabricated credentials.
 
+### Integrated browser QA (release candidate 0.2)
+
+Hosted-smoke CI runs a real Chromium browser against a disposable full-stack instance. The five role sessions verify signup, organization ownership, invitation acceptance, authorized UI/API actions, denied cross-tenant requests, sign-out/re-login, demotion and revocation, audit and token redaction. The script refuses public URLs. For a disposable local profile only, install the pinned QA dependency with `python -m pip install playwright==1.62.0`, then `python -m playwright install chromium`; set SMOKE_BASE to the disposable hosted-style profile URL (fresh guest enabled) and run `python scripts/qa-browser-0.2.py`. It creates synthetic test records; do not use it with real customer data or your own hosted app.
+
 ## CI/CD
 
 **CI:** `.github/workflows/ci.yml` on pull requests and pushes to main runs training, backend regression tests, frontend type checking/build, and a disposable Compose stack smoke check with PostgreSQL and Redis. A metrics artifact is saved for inspection.
